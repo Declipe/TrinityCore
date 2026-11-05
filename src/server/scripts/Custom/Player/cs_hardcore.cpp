@@ -1,4 +1,4 @@
-#include "ScriptMgr.h"
+﻿#include "ScriptMgr.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Player.h"
@@ -26,6 +26,7 @@ public:
             { "leaderboard", HandleHardcoreLeaderboardCommand,     rbac::RBAC_PERM_COMMAND_RTX111, Console::No },
             { "addlife",     HandleHardcoreExtraLifeGiveCommand,   rbac::RBAC_PERM_COMMAND_RTX113, Console::No },
             { "checklife",   HandleHardcoreExtraLifeCheckCommand,  rbac::RBAC_PERM_COMMAND_RTX114, Console::No },
+            { "deaths",      HandleHardcoreDeathsCommand,          rbac::RBAC_PERM_COMMAND_RTX111, Console::No },
         };
 
         static ChatCommandTable commandTable =
@@ -183,6 +184,36 @@ static bool HandleHardcoreExtraLifeGiveCommand(ChatHandler* handler, const char*
         {
             handler->SendSysMessage("Hardcore режим: отключен");
         }
+
+        return true;
+    }
+
+    static bool HandleHardcoreDeathsCommand(ChatHandler* handler, const char* /*args*/)
+    {
+        QueryResult result = CharacterDatabase.Query(
+            "SELECT char_name, level, playtime, killer_name "
+            "FROM hardcore_deaths ORDER BY death_time DESC LIMIT 10");
+
+        if (!result)
+        {
+            handler->SendSysMessage("В истории Hardcore пока нет смертей.");
+            return true;
+        }
+
+        handler->SendSysMessage("=== Последние смерти Hardcore ===");
+        uint32 rank = 1;
+
+        do
+        {
+            Field* fields = result->Fetch();
+            std::string name = fields[0].GetString();
+            uint32 level = fields[1].GetUInt32();
+            uint32 playTime = fields[2].GetUInt32();
+            std::string killer = fields[3].GetString();
+
+            handler->PSendSysMessage("%u. %s ? уровень %u, прожил %u ч.; убийца: %s",
+                rank++, name.c_str(), level, playTime / 3600, killer.c_str());
+        } while (result->NextRow());
 
         return true;
     }
