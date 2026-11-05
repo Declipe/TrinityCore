@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "Chat.h"
 #include "ChatCommand.h"
+#include "Config.h"
 #include "Player.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -26,6 +27,7 @@ public:
             { "leaderboard", HandleHardcoreLeaderboardCommand,     rbac::RBAC_PERM_COMMAND_RTX111, Console::No },
             { "addlife",     HandleHardcoreExtraLifeGiveCommand,   rbac::RBAC_PERM_COMMAND_RTX113, Console::No },
             { "checklife",   HandleHardcoreExtraLifeCheckCommand,  rbac::RBAC_PERM_COMMAND_RTX114, Console::No },
+            { "deaths",      HandleHardcoreDeathsCommand,          rbac::RBAC_PERM_COMMAND_RTX111, Console::No },
         };
 
         static ChatCommandTable commandTable =
@@ -124,6 +126,12 @@ static bool HandleHardcoreExtraLifeGiveCommand(ChatHandler* handler, const char*
     {
         Player* player = handler->GetSession()->GetPlayer();
 
+        if (!sConfigMgr->GetBoolDefault("Hardcore.Enable", false))
+        {
+            handler->SendSysMessage("Режим Hardcore отключён в настройках сервера.");
+            return true;
+        }
+
         if (player->GetLevel() > 1)
         {
             handler->SendSysMessage("Hardcore режим можно включить только на 1 уровне!");
@@ -141,9 +149,7 @@ static bool HandleHardcoreExtraLifeGiveCommand(ChatHandler* handler, const char*
 
         handler->SendSysMessage("|cffff0000Hardcore режим включен! Смерть = удаление персонажа!|r");
 
-        std::ostringstream ss;
-        ss << "UPDATE characters SET extra_flags = extra_flags | 1 WHERE guid = " << player->GetGUID().IsEmpty();
-        CharacterDatabase.Execute(ss.str().c_str());
+        player->SaveToDB();
         // Сохраняем в БД
         /*PreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_HARDCORE_FLAG);
         stmt->setUInt32(0, HARDCORE_FLAG);
@@ -193,7 +199,7 @@ static bool HandleHardcoreExtraLifeGiveCommand(ChatHandler* handler, const char*
         QueryResult result = CharacterDatabase.Query(
             "SELECT name, level, totaltime FROM characters "
             "WHERE playerFlags & 0x10000000 AND deleteDate IS NULL "
-            "ORDER BY level DESC, totaltime ASC LIMIT 10");
+            "ORDER BY level DESC, totaltime DESC LIMIT 10");
 
         if (!result)
         {
@@ -214,6 +220,36 @@ static bool HandleHardcoreExtraLifeGiveCommand(ChatHandler* handler, const char*
 
             handler->PSendSysMessage("%u. %s - Уровень %u (%u часов)",
                 rank++, name.c_str(), level, hours);
+        } while (result->NextRow());
+
+        return true;
+    }
+
+    static bool HandleHardcoreDeathsCommand(ChatHandler* handler, const char* /*args*/)
+    {
+        QueryResult result = CharacterDatabase.Query(
+            "SELECT char_name, level, playtime, killer_name "
+            "FROM hardcore_deaths ORDER BY death_time DESC LIMIT 10");
+
+        if (!result)
+        {
+            handler->SendSysMessage("В истории Hardcore пока нет смертей.");
+            return true;
+        }
+
+        handler->SendSysMessage("=== Последние смерти Hardcore ===");
+        uint32 rank = 1;
+
+        do
+        {
+            Field* fields = result->Fetch();
+            std::string name = fields[0].GetString();
+            uint32 level = fields[1].GetUInt32();
+            uint32 playTime = fields[2].GetUInt32();
+            std::string killer = fields[3].GetString();
+
+            handler->PSendSysMessage("%u. %s ? уровень %u, прожил %u ч.; убийца: %s",
+                rank++, name.c_str(), level, playTime / 3600, killer.c_str());
         } while (result->NextRow());
 
         return true;

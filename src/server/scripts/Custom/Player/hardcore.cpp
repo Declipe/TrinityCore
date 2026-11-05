@@ -1,4 +1,4 @@
-#include "AccountMgr.h"
+﻿#include "AccountMgr.h"
 #include "Channel.h"
 #include "ChannelAppenders.h"
 #include "CharacterDatabase.h"
@@ -41,6 +41,7 @@ public:
     {
         if (IsHardcoreEnabled() && IsHardcorePlayer(player))
         {
+            UpdateLevelChallenges(player);
             ChatHandler(player->GetSession()).SendSysMessage("Вы играете в HARDCORE режиме! Смерть = удаление персонажа!");
         if (HasExtraLife(player))
             {
@@ -148,7 +149,7 @@ uint32 GetPlayerTotalTime(Player* player)
             else
             {
                 // Отправляем по почте если инвентарь заполнен
-                if (!SendRewardByMail(player, itemId, itemCount, "Hardcore Time Reward", "Поздравляем! Вы получили награду: " + name))
+                if (!SendRewardByMail(player, itemId, itemCount, "Награда Hardcore за время выживания", "Поздравляем! Вы получили награду: " + name))
                     return;
             }
         }
@@ -267,6 +268,8 @@ void OnLevelChanged(Player* player, uint8 oldLevel) override
     // Проверяем, достиг ли игрок нового уровня (не при понижении уровня)
     if (newLevel > oldLevel)
     {
+        UpdateLevelChallenges(player);
+
         // Выдаем награду за достижение уровня
         GiveHardcoreLevelReward(player, newLevel);
 
@@ -333,8 +336,8 @@ void GiveHardcoreLevelReward(Player* player, uint8 level)
                 }
             }
         }
-        else if (!SendRewardByMail(player, itemId, itemCount, "Hardcore Level Reward",
-            "Congratulations on reaching level " + std::to_string(level) + "!"))
+        else if (!SendRewardByMail(player, itemId, itemCount, "Награда Hardcore за уровень",
+            "Поздравляем с достижением " + std::to_string(level) + " уровня!"))
         {
             return;
         }
@@ -410,10 +413,13 @@ void SaveReceivedLevelReward(Player* player, uint8 level)
         }
     }
 
-    void OnCreatureKill(Player* player, Creature* /*killed*/) override
+    void OnCreatureKill(Player* player, Creature* killed) override
     {
         if (IsHardcorePlayer(player))
         {
+            if (killed)
+                UpdateCreatureKillChallenges(player, killed);
+
             // Дополнительные награды за убийство в hardcore режиме
             //uint32 bonusXP = killed->GetExperience(player) * 0.5f; // +50% опыта
             //player->GiveXP(bonusXP, nullptr);
@@ -432,7 +438,7 @@ void SaveReceivedLevelReward(Player* player, uint8 level)
         if (IsHardcorePlayer(player))
         {
             // Бонус опыта для hardcore игроков
-            amount = uint32(amount * 1.5f);
+            amount = uint32(amount * sConfigMgr->GetFloatDefault("Hardcore.XPMultiplier", 1.5f));
         }
     }
 
@@ -449,6 +455,56 @@ private:
     {
         //return player->GetPlayerFlags() & HARDCORE_FLAG;
         return player->HasFlag(PLAYER_FLAGS, HARDCORE_FLAG);
+    }
+
+    void UpdateCreatureKillChallenges(Player* player, Creature* killed)
+    {
+        QueryResult challenges = CharacterDatabase.PQuery(
+            "SELECT id, target_count FROM hardcore_challenges "
+            "WHERE enabled = 1 AND type = 1 AND (creature_entry = 0 OR creature_entry = {})",
+            killed->GetEntry());
+
+        if (!challenges)
+            return;
+
+        do
+        {
+            Field* fields = challenges->Fetch();
+            uint32 challengeId = fields[0].GetUInt32();
+            uint32 targetCount = fields[1].GetUInt32();
+
+            CharacterDatabase.PExecute(
+                "INSERT INTO hardcore_challenge_progress (guid, challenge_id, progress, target_count) "
+                "VALUES ({}, {}, 1, {}) ON DUPLICATE KEY UPDATE "
+                "progress = LEAST(progress + 1, target_count)",
+                player->GetGUID().GetCounter(), challengeId, targetCount);
+        }
+        while (challenges->NextRow());
+    }
+
+    void UpdateLevelChallenges(Player* player)
+    {
+        QueryResult challenges = CharacterDatabase.PQuery(
+            "SELECT id, target_count FROM hardcore_challenges "
+            "WHERE enabled = 1 AND type = 2 AND target_count <= {}",
+            player->GetLevel());
+
+        if (!challenges)
+            return;
+
+        do
+        {
+            Field* fields = challenges->Fetch();
+            uint32 challengeId = fields[0].GetUInt32();
+            uint32 targetCount = fields[1].GetUInt32();
+
+            CharacterDatabase.PExecute(
+                "INSERT INTO hardcore_challenge_progress (guid, challenge_id, progress, target_count) "
+                "VALUES ({}, {}, {}, {}) ON DUPLICATE KEY UPDATE "
+                "progress = GREATEST(progress, VALUES(progress)), target_count = VALUES(target_count)",
+                player->GetGUID().GetCounter(), challengeId, targetCount, targetCount);
+        }
+        while (challenges->NextRow());
     }
 
     bool HasExtraLife(Player* player)
@@ -525,7 +581,7 @@ private:
     {
         if (WorldSession* session = player->GetSession())
         {
-            session->KickPlayer("Player died during a hardcore session.");
+            session->KickPlayer("Вы погибли в режиме Hardcore.");
 
             uint32 guid = player->GetGUID().GetCounter();
 
@@ -604,20 +660,20 @@ public:
 
         bool OnGossipHello(Player* player) override
         {
-            if (!player || player->HasFlag(PLAYER_FLAGS, 0x10000000))
+            if (!player)
+                return false;
+
+            if (player->HasFlag(PLAYER_FLAGS, 0x10000000))
             {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Disable Hardcore Mode", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Отключить режим Hardcore", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
                 SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
             }
-            else
+            else if (sConfigMgr->GetBoolDefault("Hardcore.Enable", false) && player->GetLevel() <= 1)
             {
-            if (player->GetLevel() <= 1)
-            {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Enable Hardcore Mode", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Включить режим Hardcore", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
                 SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
-                return true;
             }
-        }
+
             return true;
         }
 
@@ -638,20 +694,22 @@ public:
                 player->RemoveFlag(PLAYER_FLAGS, 0x10000000);
                 player->SaveToDB();
                 SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
-                //me->Whisper("Hardcore Mode has been disabled.", LANG_UNIVERSAL, player);
-                ChatHandler(player->GetSession()).SendSysMessage("Hardcore Mode has been disabled.");
+                ChatHandler(player->GetSession()).SendSysMessage("Режим Hardcore отключён.");
                 CloseGossipMenuFor(player);
                 break;
 
             case GOSSIP_ACTION_INFO_DEF + 2: // on Hardcore
+                if (!sConfigMgr->GetBoolDefault("Hardcore.Enable", false) || player->GetLevel() > 1)
+                {
+                    ChatHandler(player->GetSession()).SendSysMessage("Режим Hardcore недоступен: проверьте настройки сервера и уровень персонажа.");
+                    CloseGossipMenuFor(player);
+                    break;
+                }
+
                 player->SetFlag(PLAYER_FLAGS, 0x10000000);
-                std::ostringstream ss;
-                ss << "UPDATE characters SET extra_flags = extra_flags | 1 WHERE guid = " << player->GetGUID().GetCounter();
-                CharacterDatabase.Execute(ss.str().c_str());
                 player->SaveToDB();
                 SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
-                // me->Whisper("Hardcore Mode has been enabled. Be careful!", LANG_UNIVERSAL, player);
-                ChatHandler(player->GetSession()).SendSysMessage("Hardcore Mode has been enabled. Be careful!");
+                ChatHandler(player->GetSession()).SendSysMessage("Режим Hardcore включён. Удачи!");
                 CloseGossipMenuFor(player);
                 break;
             }
@@ -690,6 +748,7 @@ public:
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Моя статистика", GOSSIP_SENDER_MAIN, 2);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Получить награды", GOSSIP_SENDER_MAIN, 3);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "История наград", GOSSIP_SENDER_MAIN, 4);
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Hardcore-задания", GOSSIP_SENDER_MAIN, 5);
 
         SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
         return true;
@@ -721,14 +780,131 @@ public:
             case 4:
                 ShowRewardHistory(player, me);
                 break;
+            case 5:
+                ShowChallenges(player, me);
+                break;
             default:
-                OnGossipHello(player);
+                if (action >= 10000)
+                    ClaimChallenge(player, action - 10000, me);
+                else
+                    OnGossipHello(player);
                 break;
         }
         return true;
     }
 
 private:
+    void ShowChallenges(Player* player, Creature* me)
+    {
+        QueryResult challenges = CharacterDatabase.PQuery(
+            "SELECT c.id, c.name, c.description, c.target_count, c.reward_money, "
+            "c.reward_item, c.reward_item_count, COALESCE(p.progress, 0), COALESCE(p.claimed, 0) "
+            "FROM hardcore_challenges c LEFT JOIN hardcore_challenge_progress p "
+            "ON p.challenge_id = c.id AND p.guid = {} "
+            "WHERE c.enabled = 1 ORDER BY c.id",
+            player->GetGUID().GetCounter());
+
+        if (!challenges)
+        {
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Задания пока не настроены", GOSSIP_SENDER_MAIN, 0);
+        }
+        else
+        {
+            do
+            {
+                Field* fields = challenges->Fetch();
+                uint32 challengeId = fields[0].GetUInt32();
+                std::string name = fields[1].GetString();
+                std::string description = fields[2].GetString();
+                uint32 targetCount = fields[3].GetUInt32();
+                uint32 rewardMoney = fields[4].GetUInt32();
+                uint32 rewardItem = fields[5].GetUInt32();
+                uint32 rewardItemCount = fields[6].GetUInt32();
+                uint32 progress = fields[7].GetUInt32();
+                bool claimed = fields[8].GetBool();
+
+                std::string status = claimed ? "[Получено]" :
+                    (progress >= targetCount ? "[Награда доступна]" : "[В процессе]");
+                std::string text = status + " " + name + " (" + std::to_string(progress) + "/" +
+                    std::to_string(targetCount) + "): " + description;
+                if (rewardMoney)
+                    text += " Награда: " + std::to_string(rewardMoney / 10000) + " золота";
+                if (rewardItem)
+                    text += " Предмет: " + std::to_string(rewardItem) + " x" + std::to_string(rewardItemCount);
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, text, GOSSIP_SENDER_MAIN, 10000 + challengeId);
+            }
+            while (challenges->NextRow());
+        }
+
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Назад", GOSSIP_SENDER_MAIN, 0);
+        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
+    }
+
+    void ClaimChallenge(Player* player, uint32 challengeId, Creature* me)
+    {
+        if (!IsHardcorePlayer(player))
+        {
+            ChatHandler(player->GetSession()).SendSysMessage("Получать Hardcore-награды могут только участники режима.");
+            CloseGossipMenuFor(player);
+            return;
+        }
+
+        QueryResult challenge = CharacterDatabase.PQuery(
+            "SELECT c.name, c.reward_item, c.reward_item_count, c.reward_money "
+            "FROM hardcore_challenges c JOIN hardcore_challenge_progress p ON p.challenge_id = c.id "
+            "WHERE c.id = {} AND p.guid = {} AND c.enabled = 1 "
+            "AND p.progress >= p.target_count AND p.claimed = 0",
+            challengeId, player->GetGUID().GetCounter());
+
+        if (!challenge)
+        {
+            ChatHandler(player->GetSession()).SendSysMessage("Задание ещё не выполнено или награда уже получена.");
+            ShowChallenges(player, me);
+            return;
+        }
+
+        Field* fields = challenge->Fetch();
+        std::string name = fields[0].GetString();
+        uint32 itemId = fields[1].GetUInt32();
+        uint32 itemCount = fields[2].GetUInt32();
+        uint32 money = fields[3].GetUInt32();
+
+        if (itemId)
+        {
+            ItemPosCountVec dest;
+            if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, itemCount) == EQUIP_ERR_OK)
+            {
+                Item* item = player->StoreNewItem(dest, itemId, true);
+                if (!item)
+                {
+                    ChatHandler(player->GetSession()).SendSysMessage("Не удалось выдать предмет награды.");
+                    ShowChallenges(player, me);
+                    return;
+                }
+
+                player->SendNewItem(item, itemCount, true, false);
+            }
+            else if (!HardcoreModePlayerScript::SendRewardByMail(player, itemId, itemCount,
+                "Награда за Hardcore-задание", "Поздравляем! Вы выполнили задание: " + name))
+            {
+                ChatHandler(player->GetSession()).SendSysMessage("Не удалось отправить награду по почте.");
+                ShowChallenges(player, me);
+                return;
+            }
+        }
+
+        if (money)
+            player->ModifyMoney(money);
+
+        CharacterDatabase.PExecute(
+            "UPDATE hardcore_challenge_progress SET claimed = 1 "
+            "WHERE guid = {} AND challenge_id = {} AND progress >= target_count AND claimed = 0",
+            player->GetGUID().GetCounter(), challengeId);
+
+        ChatHandler(player->GetSession()).PSendSysMessage("Вы получили награду за задание «%s».", name.c_str());
+        ShowChallenges(player, me);
+    }
+
     bool IsHardcorePlayer(Player* player)
     {
         return player->HasFlag(PLAYER_FLAGS, 0x10000000);
@@ -925,7 +1101,7 @@ private:
                 }
             }
             else if (!HardcoreModePlayerScript::SendRewardByMail(player, itemId, itemCount,
-                "Hardcore Time Reward", "Поздравляем! Вы получили награду: " + name))
+                "Награда Hardcore за время выживания", "Поздравляем! Вы получили награду: " + name))
             {
                 return false;
             }
@@ -1002,4 +1178,10 @@ void AddSC_hardcore_mode()
 #                     1 (enabled)
 
 Hardcore.Enable = 1
+
+#    Hardcore.XPMultiplier
+#        Description: Experience multiplier for Hardcore characters
+#        Default:     1.5
+
+Hardcore.XPMultiplier = 1.5
 */

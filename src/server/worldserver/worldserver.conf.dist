@@ -5546,3 +5546,19 @@ ItemUpgrade.UpgradeWeaponSpeedPercents = 5,10,15
 ItemUpgrade.UpgradeWeaponSpeedToken = 0
 ItemUpgrade.UpgradeWeaponSpeedTokenCount = 1
 ItemUpgrade.UpgradeWeaponSpeedMoney = 0
+
+#
+#    Hardcore.Enable
+#        Description: Enable Hardcore mode for new characters
+#        Default:     0 - disabled
+#
+
+Hardcore.Enable = 0
+
+#
+#    Hardcore.XPMultiplier
+#        Description: Experience multiplier for Hardcore characters
+#        Default:     1.5
+#
+
+Hardcore.XPMultiplier = 1.5
