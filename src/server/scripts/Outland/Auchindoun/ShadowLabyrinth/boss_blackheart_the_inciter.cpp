@@ -192,7 +192,7 @@ struct npc_blackheart_the_inciter_dummy : public ScriptedAI
     void InitializeAI() override
     {
         me->SetReactState(REACT_PASSIVE);
-        me->SetDisplayId(me->GetCreatureTemplate()->Modelid2);
+        me->SetDisplayFromModel(1);
     }
 
     void JustAppeared() override

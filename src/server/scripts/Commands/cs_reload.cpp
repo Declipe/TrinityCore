@@ -463,6 +463,7 @@ public:
 
             Field* fields = result->Fetch();
             sObjectMgr->LoadCreatureTemplate(fields);
+            sObjectMgr->LoadCreatureTemplateModels();
             sObjectMgr->CheckCreatureTemplate(cInfo);
         }
 
@@ -501,6 +502,7 @@ public:
 
             Field* fields = result->Fetch();
             sObjectMgr->LoadCreatureTemplate2(fields);
+            sObjectMgr->LoadCreatureTemplateModels();
             sObjectMgr->CheckCreatureTemplate(cInfo);
         }
 

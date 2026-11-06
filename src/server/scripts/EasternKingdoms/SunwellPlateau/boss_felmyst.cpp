@@ -140,8 +140,8 @@ struct boss_felmyst : public BossAI
             if (Creature* madrigosa = instance->GetCreature(DATA_MADRIGOSA))
                 me->Relocate(madrigosa);
 
-        me->SetDisplayId(me->GetCreatureTemplate()->Modelid1);
-        me->SetNativeDisplayId(me->GetCreatureTemplate()->Modelid1);
+        me->SetDisplayFromModel(0);
+        me->SetNativeDisplayId(me->GetDisplayId());
     }
 
     void Reset() override

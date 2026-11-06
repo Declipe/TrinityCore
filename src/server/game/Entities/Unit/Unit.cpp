@@ -10399,12 +10399,14 @@ void Unit::RecalculateObjectScale()
     SetObjectScale(std::max(scale, scaleMin));
 }
 
-void Unit::SetDisplayId(uint32 modelId)
+void Unit::SetDisplayId(uint32 modelId, float displayScale)
 {
     SetUInt32Value(UNIT_FIELD_DISPLAYID, modelId);
     // Set Gender by modelId
     if (CreatureModelInfo const* minfo = sObjectMgr->GetCreatureModelInfo(modelId))
         SetGender(Gender(minfo->gender));
+
+    SetObjectScale(displayScale);
 }
 
 void Unit::RestoreDisplayId()
@@ -13764,7 +13766,7 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
 
             if (cinfo->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER)
                 if (target->IsGameMaster())
-                    displayId = cinfo->GetFirstVisibleModel();
+                    displayId = cinfo->GetFirstVisibleModel()->CreatureDisplayID;
         }
 
         valuesUpdateBuf.put(posPointers.UnitFieldDisplayPos, uint32(displayId));
