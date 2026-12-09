@@ -999,6 +999,14 @@ Instance.IgnoreLevel = 0
 Instance.IgnoreRaid = 1
 
 #
+#    IcecrownCitadel.SkipGunshipBattle
+#        Description: Skip the Icecrown Gunship Battle after defeating Lady Deathwhisper.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+IcecrownCitadel.SkipGunshipBattle = 0
+
+#
 #    Instance.ResetTimeHour
 #        Description: Hour of the day when the global instance reset occurs.
 #        Range:       0-23

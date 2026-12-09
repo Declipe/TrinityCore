@@ -17,6 +17,7 @@
 
 #include "icecrown_citadel.h"
 #include "AreaBoundary.h"
+#include "Config.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "EventMap.h"
@@ -161,6 +162,7 @@ class instance_icecrown_citadel : public InstanceMapScript
                 IsNauseaEligible = true;
                 IsOrbWhispererEligible = true;
                 IsFactionBuffActive = true;
+                SkipGunshipBattle = sConfigMgr->GetBoolDefault("IcecrownCitadel.SkipGunshipBattle", false);
             }
 
             // A function to help reduce the number of lines for teleporter management.
@@ -194,7 +196,12 @@ class instance_icecrown_citadel : public InstanceMapScript
                     instance->SpawnGroupSpawn(spawnGroupId);
 
                 if (GetBossState(DATA_LADY_DEATHWHISPER) == DONE && GetBossState(DATA_ICECROWN_GUNSHIP_BATTLE) != DONE)
-                    SpawnGunship();
+                {
+                    if (SkipGunshipBattle)
+                        SetBossState(DATA_ICECROWN_GUNSHIP_BATTLE, DONE);
+                    else
+                        SpawnGunship();
+                }
 
                 if (IsFactionBuffActive)
                     DoCastSpellOnPlayer(player, TeamInInstance == ALLIANCE ? SPELL_STRENGHT_OF_WRYNN : SPELL_HELLSCREAMS_WARSONG);
@@ -899,7 +906,10 @@ class instance_icecrown_citadel : public InstanceMapScript
                                 elevator->SetGoState(GO_STATE_READY);
                             }
 
-                            SpawnGunship();
+                            if (SkipGunshipBattle)
+                                SetBossState(DATA_ICECROWN_GUNSHIP_BATTLE, DONE);
+                            else
+                                SpawnGunship();
                         }
                         break;
                     }
@@ -909,10 +919,13 @@ class instance_icecrown_citadel : public InstanceMapScript
                             if (GameObject* teleporter = instance->GetGameObject(TeleporterDeathBringerGUID))
                                 SetTeleporterState(teleporter, true);
 
-                            if (GameObject* loot = instance->GetGameObject(GunshipArmoryGUID))
+                            if (!SkipGunshipBattle)
                             {
-                                loot->SetLootRecipient(instance);
-                                loot->RemoveFlag(GO_FLAG_LOCKED | GO_FLAG_NOT_SELECTABLE | GO_FLAG_NODESPAWN);
+                                if (GameObject* loot = instance->GetGameObject(GunshipArmoryGUID))
+                                {
+                                    loot->SetLootRecipient(instance);
+                                    loot->RemoveFlag(GO_FLAG_LOCKED | GO_FLAG_NOT_SELECTABLE | GO_FLAG_NODESPAWN);
+                                }
                             }
                         }
                         else if (state == FAIL)
@@ -1052,7 +1065,7 @@ class instance_icecrown_citadel : public InstanceMapScript
 
             void SpawnGunship()
             {
-                if (!GunshipGUID)
+                if (!SkipGunshipBattle && !GunshipGUID)
                 {
                     SetBossState(DATA_ICECROWN_GUNSHIP_BATTLE, NOT_STARTED);
                     uint32 gunshipEntry = TeamInInstance == HORDE ? GO_ORGRIMS_HAMMER_H : GO_THE_SKYBREAKER_A;
@@ -1601,6 +1614,7 @@ class instance_icecrown_citadel : public InstanceMapScript
             bool IsNauseaEligible;
             bool IsOrbWhispererEligible;
             bool IsFactionBuffActive;
+            bool SkipGunshipBattle;
             std::array<GuidVector, 2> nerubarBroodkeepersGUIDs;
         };
 
