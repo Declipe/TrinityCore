@@ -131,7 +131,7 @@ public:
         handler->PSendSysMessage("16384   - Ban 5 days");
         handler->PSendSysMessage("32768   - Ban permanent (~15 years)");
         handler->PSendSysMessage("65536   - Stun 5 min");
-        handler->PSendSysMessage("131072  - Stun 10 min");
+        handler->PSendSysMessage("131072  - Stun 10 minutes");
         handler->PSendSysMessage("Note: values can be combined (e.g. 1+2048 = 2049 for mute + kick).");
         return true;
     }
