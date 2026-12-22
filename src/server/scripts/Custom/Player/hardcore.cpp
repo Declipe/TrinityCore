@@ -1,4 +1,4 @@
-#include "AccountMgr.h"
+﻿#include "AccountMgr.h"
 #include "Channel.h"
 #include "ChannelAppenders.h"
 #include "CharacterDatabase.h"
@@ -20,6 +20,8 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "Mail.h"
+#include "TradeData.h"
+#include "TradePackets.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "StringConvert.h"
@@ -571,11 +573,11 @@ private:
 
     void CancelTrade(Player* player)
     {
-        TradeStatusInfo info;
+        WorldPackets::Trade::TradeStatus info;
 
         if (Player* trader = player->GetTrader())
         {
-            info.Status = TRADE_STATUS_TRADE_CANCELED;
+            info.Status = TRADE_STATUS_CANCELLED;
             // Отменяем торговлю для обеих сторон
             player->GetSession()->SendTradeStatus(info);
             trader->GetSession()->SendTradeStatus(info);

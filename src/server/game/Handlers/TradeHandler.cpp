@@ -334,8 +334,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPackets::Trade::AcceptTrade& acc
     {
         if (!e->OnTradeAccept(_player, trader))
         {
-            info.Status = TRADE_STATUS_CLOSE_WINDOW;
-            info.Result = EQUIP_ERR_CLIENT_LOCKED_OUT;
+            info.Status = TRADE_STATUS_FAILED;
+            info.BagResult = EQUIP_ERR_CLIENT_LOCKED_OUT;
             SendTradeStatus(info);
             my_trade->SetAccepted(false, true);
             return;
@@ -692,7 +692,7 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPackets::Trade::InitiateTrade&
     {
         if (!e->OnTradeInit(GetPlayer(), pOther))
         {
-            info.Status = TRADE_STATUS_BUSY;
+            info.Status = TRADE_STATUS_PLAYER_BUSY;
             SendTradeStatus(info);
             return;
         }
