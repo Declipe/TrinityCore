@@ -980,8 +980,6 @@ public:
 
     void Heartbeat() override;
 
-    static bool BuildEnumData(PreparedQueryResult result, WorldPacket* data);
-
     bool IsImmunedToSpellEffect(SpellInfo const* spellInfo, SpellEffectInfo const& spellEffectInfo, WorldObject const* caster, bool requireImmunityPurgesEffectAttribute = false) const override;
 
     bool IsInAreaTriggerRadius(AreaTriggerEntry const* trigger) const;
