@@ -34,7 +34,7 @@
 #include "ObjectMgr.h"
 
 #define MIN_AUCTION_TIME (12*HOUR)
-#define MAX_AUCTION_ITEMS 160
+#define MAX_AUCTION_ITEMS 200
 #define MAX_GETALL_RETURN 55000
 #define MAX_AUCTIONS_PER_PAGE 50
 
@@ -43,6 +43,14 @@ struct ItemTemplate;
 class Item;
 class Player;
 class WorldPacket;
+
+namespace WorldPackets
+{
+namespace AuctionHouse
+{
+struct AuctionItem;
+}
+}
 
 enum AuctionResult : uint8
 {
@@ -168,7 +176,7 @@ struct SearchableAuctionEntry
     ObjectGuid bidderGuid;
     SearchableAuctionEntryItem item;
 
-    void BuildAuctionInfo(WorldPacket& data) const;
+    WorldPackets::AuctionHouse::AuctionItem BuildAuctionInfo() const;
     void SetItemNames();
     int CompareAuctionEntry(uint32 column, SearchableAuctionEntry const& auc, int loc_idx) const;
 };

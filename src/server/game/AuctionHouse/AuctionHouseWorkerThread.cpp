@@ -16,6 +16,7 @@
  */
 
 #include "AuctionHouseWorkerThread.h"
+#include "AuctionHousePackets.h"
 #include "World.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
@@ -175,8 +176,7 @@ void AuctionHouseWorkerThread::ListAuctions(ListAuctionMessage const& message)
 
     ListAuctionResponse* listResponse = new ListAuctionResponse();
     listResponse->playerGuid = message.playerInfo.playerGuid;
-    listResponse->packet.Initialize(SMSG_AUCTION_LIST_RESULT, (4 + 4 + 4));
-    listResponse->packet << (uint32)0;
+    WorldPackets::AuctionHouse::AuctionListItemsResult packet;
 
     if (!message.searchInfo.getAll)
     {
@@ -200,7 +200,7 @@ void AuctionHouseWorkerThread::ListAuctions(ListAuctionMessage const& message)
 
         for (; itr != auctionEntries.end(); ++itr)
         {
-            (*itr)->BuildAuctionInfo(listResponse->packet);
+            packet.Items.push_back((*itr)->BuildAuctionInfo());
 
             if (++count >= MAX_AUCTIONS_PER_PAGE)
                 break;
@@ -215,7 +215,7 @@ void AuctionHouseWorkerThread::ListAuctions(ListAuctionMessage const& message)
         {
             std::shared_ptr<SearchableAuctionEntry> const& Aentry = pair.second;
             ++count;
-            Aentry->BuildAuctionInfo(listResponse->packet);
+            packet.Items.push_back(Aentry->BuildAuctionInfo());
 
             if (count >= MAX_GETALL_RETURN)
                 break;
@@ -224,9 +224,9 @@ void AuctionHouseWorkerThread::ListAuctions(ListAuctionMessage const& message)
         totalCount = searchableAuctionMap.size();
     }
 
-    listResponse->packet.put<uint32>(0, count);
-    listResponse->packet << totalCount;
-    listResponse->packet << (uint32)sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    packet.TotalCount = totalCount;
+    packet.DesiredDelay = sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    listResponse->packet = *packet.Write();
 
     _responseQueue->Enqueue(listResponse);
 }
@@ -295,10 +295,8 @@ void AuctionHouseWorkerThread::ListBidderAuctions(ListBidderAuctionMessage const
 
     ListAuctionResponse* listResponse = new ListAuctionResponse();
     listResponse->playerGuid = message.ownerGuid;
-    listResponse->packet.Initialize(SMSG_AUCTION_BIDDER_LIST_RESULT, (4 + 4 + 4));
-    listResponse->packet << (uint32)0;                                     //add 0 as count
+    WorldPackets::AuctionHouse::AuctionListBidderItemsResult packet;
 
-    uint32 count = 0;
     uint32 totalcount = 0;
 
     for (uint32 const auctionId : message.outbiddedAuctionIds)
@@ -308,8 +306,7 @@ void AuctionHouseWorkerThread::ListBidderAuctions(ListBidderAuctionMessage const
             continue;
 
         std::shared_ptr<SearchableAuctionEntry> const& auctionEntry = itr->second;
-        auctionEntry->BuildAuctionInfo(listResponse->packet);
-        ++count;
+        packet.Items.push_back(auctionEntry->BuildAuctionInfo());
         ++totalcount;
     }
 
@@ -319,14 +316,13 @@ void AuctionHouseWorkerThread::ListBidderAuctions(ListBidderAuctionMessage const
             continue;
 
         std::shared_ptr<SearchableAuctionEntry> const& auctionEntry = pair.second;
-        auctionEntry->BuildAuctionInfo(listResponse->packet);
-        ++count;
+        packet.Items.push_back(auctionEntry->BuildAuctionInfo());
         ++totalcount;
     }
 
-    listResponse->packet.put<uint32>(0, count);
-    listResponse->packet << totalcount;
-    listResponse->packet << (uint32)sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    packet.TotalCount = totalcount;
+    packet.DesiredDelay = sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    listResponse->packet = *packet.Write();
 
     _responseQueue->Enqueue(listResponse);
 }
@@ -337,10 +333,8 @@ void AuctionHouseWorkerThread::ListOwnerAuctions(ListOwnerAuctionMessage const& 
 
     ListAuctionResponse* listResponse = new ListAuctionResponse();
     listResponse->playerGuid = message.ownerGuid;
-    listResponse->packet.Initialize(SMSG_AUCTION_OWNER_LIST_RESULT, (4 + 4 + 4));
-    listResponse->packet << (uint32)0;                                     // amount place holder
+    WorldPackets::AuctionHouse::AuctionListOwnerItemsResult packet;
 
-    uint32 count = 0;
     uint32 totalcount = 0;
 
     for (auto const& pair : searchableAuctionMap)
@@ -349,14 +343,13 @@ void AuctionHouseWorkerThread::ListOwnerAuctions(ListOwnerAuctionMessage const& 
             continue;
 
         std::shared_ptr<SearchableAuctionEntry> const& auctionEntry = pair.second;
-        auctionEntry->BuildAuctionInfo(listResponse->packet);
-        ++count;
+        packet.Items.push_back(auctionEntry->BuildAuctionInfo());
         ++totalcount;
     }
 
-    listResponse->packet.put<uint32>(0, count);
-    listResponse->packet << (uint32)totalcount;
-    listResponse->packet << (uint32)sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    packet.TotalCount = totalcount;
+    packet.DesiredDelay = sWorld->getIntConfig(CONFIG_AUCTION_SEARCH_DELAY);
+    listResponse->packet = *packet.Write();
 
     _responseQueue->Enqueue(listResponse);
 }

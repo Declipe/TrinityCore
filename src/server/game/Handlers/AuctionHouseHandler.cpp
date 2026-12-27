@@ -117,35 +117,44 @@ void WorldSession::SendAuctionCommandResult(AuctionEntry const* auction, Auction
 }
 
 //this function sends notification, if bidder is online
-void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 itemEntry)
+void WorldSession::SendAuctionBidderNotification(AuctionEntry const* auction, Item const* item, ObjectGuid newBidder, uint32 newBidAmount)
 {
-    WorldPacket data(SMSG_AUCTION_BIDDER_NOTIFICATION, (8*4));
-    data << uint32(location);
-    data << uint32(auctionId);
-    data << bidder;
-    data << uint32(bidSum);
-    data << uint32(diff);
-    data << uint32(itemEntry);
-    data << uint32(0);
-    SendPacket(&data);
+    WorldPackets::AuctionHouse::AuctionBidderNotification packet;
+    packet.AuctionHouseID = auction->houseId;
+    packet.AuctionItemID = auction->Id;
+    packet.Bidder = newBidder;
+    packet.BidAmount = newBidAmount;
+    packet.MinIncrement = newBidAmount ? auction->GetAuctionOutBid() : 0;
+    packet.ItemID = auction->itemEntry;
+    packet.RandomPropertiesID = item->GetItemRandomPropertyId();
+    SendPacket(packet.Write());
 }
 
 //this void causes on client to display: "Your auction sold"
-void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction)
+void WorldSession::SendAuctionOwnerNotification(AuctionEntry const* auction, Item const* item, float mailDelay, bool sold)
 {
-    WorldPacket data(SMSG_AUCTION_OWNER_NOTIFICATION, (8*4));
-    data << uint32(auction->Id);
-    data << uint32(auction->bid);
-    data << uint32(0);                                      //unk
-    data << uint64(0);                                      //unk (bidder guid?)
-    data << uint32(auction->itemEntry);
-    data << uint32(0);                                      //unk
-    data << float(0);                                       //unk (time?)
-    SendPacket(&data);
+    WorldPackets::AuctionHouse::AuctionOwnerNotification packet;
+    packet.AuctionItemID = auction->Id;
+    packet.BidAmount = auction->bid;
+    packet.MinIncrement = auction->bidder ? auction->GetAuctionOutBid() : 0;
+    packet.Bidder = !sold && auction->bidder ? ObjectGuid::Create<HighGuid::Player>(auction->bidder) : ObjectGuid::Empty;
+    packet.ItemID = auction->itemEntry;
+    packet.RandomPropertiesID = item->GetItemRandomPropertyId();
+    packet.ProceedsMailDelay = mailDelay;
+    SendPacket(packet.Write());
+}
+
+void WorldSession::SendAuctionRemovedNotification(AuctionEntry const* auction, Item const* item)
+{
+    WorldPackets::AuctionHouse::AuctionRemovedNotification packet;
+    packet.AuctionItemID = auction->Id;
+    packet.ItemID = auction->itemEntry;
+    packet.RandomPropertiesID = item->GetItemRandomPropertyId();
+    SendPacket(packet.Write());
 }
 
 //this void creates new auction and adds auction to some auctionhouse
-void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
+void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSellItem& packet)
 {
     if (sGameConfig->GetBoolConfig("config.hardcore.auction"))
     {
@@ -157,10 +166,11 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
         }
     }
 
-    ObjectGuid auctioneer;
-    uint32 itemsCount, etime, bid, buyout;
-    recvData >> auctioneer;
-    recvData >> itemsCount;
+    ObjectGuid const& auctioneer = packet.Auctioneer;
+    uint32 const itemsCount = uint32(packet.Items.size());
+    uint32 etime = packet.RunTime;
+    uint32 const bid = packet.MinBid;
+    uint32 const buyout = packet.BuyoutPrice;
 
     ObjectGuid itemGUIDs[MAX_AUCTION_ITEMS]; // 160 slot = 4x 36 slot bag + backpack 16 slot
     uint32 count[MAX_AUCTION_ITEMS];
@@ -169,25 +179,19 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
     if (itemsCount > MAX_AUCTION_ITEMS)
     {
         SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
-        recvData.rfinish();
         return;
     }
 
     for (uint32 i = 0; i < itemsCount; ++i)
     {
-        recvData >> itemGUIDs[i];
-        recvData >> count[i];
+        itemGUIDs[i] = packet.Items[i].Guid;
+        count[i] = packet.Items[i].UseCount;
 
         if (!itemGUIDs[i] || !count[i] || count[i] > 1000)
         {
-            recvData.rfinish();
             return;
         }
     }
-
-    recvData >> bid;
-    recvData >> buyout;
-    recvData >> etime;
 
     if (!bid || !etime)
         return;
@@ -465,7 +469,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
 }
 
 //this function is called when client bids or buys out auction
-void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
+void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlaceBid& packet)
 {
     if (sGameConfig->GetBoolConfig("config.hardcore.auction"))
     {
@@ -480,11 +484,12 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_PLACE_BID");
 
-    ObjectGuid auctioneer;
-    uint32 auctionId;
-    uint32 price;
-    recvData >> auctioneer;
-    recvData >> auctionId >> price;
+    ObjectGuid const& auctioneer = packet.Auctioneer;
+    if (packet.AuctionItemID <= 0)
+        return;
+
+    uint32 const auctionId = uint32(packet.AuctionItemID);
+    uint32 const price = packet.BidAmount;
 
     if (!auctionId || !price)
         return;                                             //check for cheaters
@@ -628,14 +633,15 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
 }
 
 //this void is called when auction_owner cancels his auction
-void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
+void WorldSession::HandleAuctionRemoveItem(WorldPackets::AuctionHouse::AuctionRemoveItem& packet)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_REMOVE_ITEM");
 
-    ObjectGuid auctioneer;
-    uint32 auctionId;
-    recvData >> auctioneer;
-    recvData >> auctionId;
+    ObjectGuid const& auctioneer = packet.Auctioneer;
+    if (packet.AuctionItemID <= 0)
+        return;
+
+    uint32 const auctionId = uint32(packet.AuctionItemID);
     //TC_LOG_DEBUG("Cancel AUCTION AuctionID: {}", auctionId);
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
@@ -702,28 +708,17 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
 }
 
 //called when player lists his bids
-void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
+void WorldSession::HandleAuctionListBidderItems(WorldPackets::AuctionHouse::AuctionListBidderItems& packet)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_BIDDER_ITEMS");
 
-    ObjectGuid guid;                                        //NPC guid
-    uint32 listfrom;                                        //page of auctions
-    uint32 outbiddedCount;                                  //count of outbidded auctions
-
-    recvData >> guid;
-    recvData >> listfrom;                                  // not used in fact (this list not have page control in client)
-    recvData >> outbiddedCount;
-    if (recvData.size() != (16 + outbiddedCount * 4))
-    {
-        TC_LOG_ERROR("network", "Client sent bad opcode!!! with count: {} and size : {} (must be: {})", outbiddedCount, (unsigned long)recvData.size(), (16 + outbiddedCount * 4));
-        outbiddedCount = 0;
-    }
+    ObjectGuid const& guid = packet.Auctioneer;
+    uint32 const outbiddedCount = uint32(packet.AuctionItemIDs.size());
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
         TC_LOG_DEBUG("network", "WORLD: HandleAuctionListBidderItems - {} not found or you can't interact with him.", guid.ToString());
-        recvData.rfinish();
         return;
     }
 
@@ -741,30 +736,18 @@ void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
         return;
 
     // Client sends this list, which I'm honestly not entirely sure why?
-    std::vector<uint32> auctionIds;
-    auctionIds.reserve(outbiddedCount);
-    while (outbiddedCount > 0) //add all data, which client requires
-    {
-        --outbiddedCount;
-        uint32 outbiddedAuctionId;
-        recvData >> outbiddedAuctionId;
-        auctionIds.push_back(outbiddedAuctionId);
-    }
+    std::vector<uint32> auctionIds(packet.AuctionItemIDs.begin(), packet.AuctionItemIDs.end());
 
     auto message = std::make_unique<ListBidderAuctionMessage>(ahEntry->ID, std::move(auctionIds), GetPlayer()->GetGUID());
     sAuctionMgr->QueueAuctionMessage(std::move(message));
 }
 
 //this void sends player info about his auctions
-void WorldSession::HandleAuctionListOwnerItems(WorldPacket& recvData)
+void WorldSession::HandleAuctionListOwnerItems(WorldPackets::AuctionHouse::AuctionListOwnerItems& packet)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_OWNER_ITEMS");
 
-    uint32 listfrom;
-    ObjectGuid guid;
-
-    recvData >> guid;
-    recvData >> listfrom;                                  // not used in fact (this list not have page control in client)
+    ObjectGuid const& guid = packet.Auctioneer;
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
@@ -787,7 +770,7 @@ void WorldSession::HandleAuctionListOwnerItems(WorldPacket& recvData)
 }
 
 //this void is called when player clicks on search button
-void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
+void WorldSession::HandleAuctionListItems(WorldPackets::AuctionHouse::AuctionListItems& packet)
 {
     if (sGameConfig->GetBoolConfig("config.hardcore.auction"))
     {
@@ -801,38 +784,23 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_ITEMS");
 
-    std::string searchedname;
-    uint8 levelmin, levelmax, usable, getAll;
-    uint32 listfrom, auctionSlotID, auctionMainCategory, auctionSubCategory, quality;
-    ObjectGuid guid;
+    ObjectGuid const& guid = packet.Auctioneer;
+    uint32 const listfrom = packet.Offset;
+    std::string const& searchedname = packet.Name;
+    uint8 const levelmin = packet.MinLevel;
+    uint8 const levelmax = packet.MaxLevel;
+    bool const usable = packet.OnlyUsable;
+    bool const getAll = packet.Replicate;
 
-    recvData >> guid;
-    recvData >> listfrom;                                  // start, used for page control listing by 50 elements
-    recvData >> searchedname;
-
-    recvData >> levelmin >> levelmax;
-    recvData >> auctionSlotID >> auctionMainCategory >> auctionSubCategory;
-    recvData >> quality >> usable;
-
-    recvData >> getAll;
-
-    // Read sort block
-    uint8 sortOrderCount;
-    recvData >> sortOrderCount;
-
-    if (sortOrderCount > AUCTION_SORT_MAX)
+    if (packet.Sorts.size() > AUCTION_SORT_MAX)
         return;
 
     AuctionSortOrderVector sortOrder;
-    for (uint8 i = 0; i < sortOrderCount; i++)
+    for (WorldPackets::AuctionHouse::AuctionSortDef const& sort : packet.Sorts)
     {
-        uint8 sortMode;
-        uint8 isDesc;
-        recvData >> sortMode;
-        recvData >> isDesc;
         AuctionSortInfo sortInfo;
-        sortInfo.isDesc = (isDesc == 1);
-        sortInfo.sortOrder = static_cast<AuctionSortOrder>(sortMode);
+        sortInfo.isDesc = sort.ReverseSort;
+        sortInfo.sortOrder = static_cast<AuctionSortOrder>(sort.SortOrder);
         sortOrder.push_back(std::move(sortInfo));
     }
 
@@ -855,7 +823,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
     TC_LOG_DEBUG("auctionHouse", "Auctionhouse search ({}) list from: {}, searchedname: {}, levelmin: {}, levelmax: {}, auctionSlotID: {}, auctionMainCategory: {}, auctionSubCategory: {}, quality: {}, usable: {}",
-        guid.ToString(), listfrom, searchedname, levelmin, levelmax, auctionSlotID, auctionMainCategory, auctionSubCategory, quality, usable);
+        guid.ToString(), listfrom, searchedname, levelmin, levelmax, packet.InvType, packet.ItemClass, packet.ItemSubclass, packet.Quality, usable);
 
     // verifies the warehouse entry exists
     AuctionHouseEntry const* ahEntry = AuctionHouseMgr::GetAuctionHouseEntryByFactionTemplateId(creature->GetFaction());
@@ -868,10 +836,10 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     ahSearchInfo.levelmin = levelmin;
     ahSearchInfo.levelmax = levelmax;
     ahSearchInfo.usable = usable;
-    ahSearchInfo.inventoryType = auctionSlotID;
-    ahSearchInfo.itemClass = auctionMainCategory;
-    ahSearchInfo.itemSubClass = auctionSubCategory;
-    ahSearchInfo.quality = quality;
+    ahSearchInfo.inventoryType = uint32(packet.InvType);
+    ahSearchInfo.itemClass = uint32(packet.ItemClass);
+    ahSearchInfo.itemSubClass = uint32(packet.ItemSubclass);
+    ahSearchInfo.quality = uint32(packet.Quality);
     ahSearchInfo.getAll = getAll;
     ahSearchInfo.sorting = std::move(sortOrder);
 
@@ -906,8 +874,10 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     sAuctionMgr->QueueAuctionMessage(std::move(message));
 }
 
-void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)
+void WorldSession::HandleAuctionListPendingSales(WorldPackets::AuctionHouse::AuctionListPendingSales& packet)
 {
+    static_cast<void>(packet);
+
     if (sGameConfig->GetBoolConfig("config.hardcore.auction"))
     {
         Player* player = GetPlayer();
@@ -920,19 +890,6 @@ void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_PENDING_SALES");
 
-    recvData.read_skip<uint64>();
-
-    uint32 count = 0;
-
-    WorldPacket data(SMSG_AUCTION_LIST_PENDING_SALES, 4);
-    data << uint32(count);                                  // count
-    /*for (uint32 i = 0; i < count; ++i)
-    {
-        data << "";                                         // string
-        data << "";                                         // string
-        data << uint32(0);
-        data << uint32(0);
-        data << float(0);
-    }*/
-    SendPacket(&data);
+    WorldPackets::AuctionHouse::AuctionListPendingSalesResult response;
+    SendPacket(response.Write());
 }
