@@ -156,7 +156,8 @@ void AuctionListBidderItems::Read()
     _worldPacket >> Auctioneer;
     _worldPacket >> Offset;
     uint32 outbidCount = _worldPacket.read<uint32>();
-    if (outbidCount != _worldPacket.size() - _worldPacket.rpos())
+    std::size_t remainingSize = _worldPacket.size() - _worldPacket.rpos();
+    if (outbidCount > remainingSize / sizeof(uint32) || outbidCount * sizeof(uint32) != remainingSize)
         throw ByteBufferPositionException(false, _worldPacket.rpos(), _worldPacket.size(), outbidCount * sizeof(uint32));
 
     AuctionItemIDs = { reinterpret_cast<uint32*>(_worldPacket.contents() + _worldPacket.rpos()), outbidCount };

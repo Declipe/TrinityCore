@@ -21,6 +21,7 @@
 #include "Item.h"
 #include "ObjectMgr.h"
 #include "Util.h"
+#include "AuctionHousePackets.h"
 #include "WorldPacket.h"
 
 uint32 AuctionEntry::GetAuctionCut() const
@@ -169,31 +170,33 @@ bool AuctionHouseUsablePlayerInfo::HasSpell(uint32 spell) const
     return (itr != spells.end());
 }
 
-void SearchableAuctionEntry::BuildAuctionInfo(WorldPacket& data) const
+WorldPackets::AuctionHouse::AuctionItem SearchableAuctionEntry::BuildAuctionInfo() const
 {
-    data << uint32(Id);
-    data << uint32(item.entry);
+    WorldPackets::AuctionHouse::AuctionItem auctionItem;
+    auctionItem.AuctionItemID = Id;
+    auctionItem.ItemID = item.entry;
 
     for (uint8 i = 0; i < MAX_INSPECTED_ENCHANTMENT_SLOT; ++i)
     {
-        data << uint32(item.enchants[i].id);
-        data << uint32(item.enchants[i].duration);
-        data << uint32(item.enchants[i].charges);
+        auctionItem.Enchantments[i].ID = item.enchants[i].id;
+        auctionItem.Enchantments[i].Expiration = item.enchants[i].duration;
+        auctionItem.Enchantments[i].Charges = item.enchants[i].charges;
     }
 
-    data << int32(item.randomPropertyId);                           // Random item property id
-    data << uint32(item.suffixFactor);                              // SuffixFactor
-    data << uint32(item.count);                                     // item->count
-    data << uint32(item.spellCharges);                              // item->charge FFFFFFF
-    data << uint32(0);                                              // item->flags (client doesnt do anything with it)
-    data << ownerGuid;                                              // Auction->owner
-    data << uint32(startbid);                                       // Auction->startbid (not sure if useful)
-    data << uint32(bid ? AuctionEntry::CalculateAuctionOutBid(bid) : 0);
-    // Minimal outbid
-    data << uint32(buyout);                                         // Auction->buyout
-    data << uint32((expire_time - GameTime::GetGameTime()) * IN_MILLISECONDS); // time left
-    data << bidderGuid;                                             // auction->bidder current
-    data << uint32(bid);                                            // current bid
+    auctionItem.RandomPropertiesID = item.randomPropertyId;
+    auctionItem.RandomPropertiesSeed = item.suffixFactor;
+    auctionItem.Count = item.count;
+    auctionItem.Charges = item.spellCharges;
+    auctionItem.Flags = 0;
+    auctionItem.Owner = ownerGuid;
+    auctionItem.MinBid = startbid;
+    auctionItem.MinIncrement = bid ? AuctionEntry::CalculateAuctionOutBid(bid) : 0;
+    auctionItem.BuyoutPrice = buyout;
+    auctionItem.DurationLeft = (expire_time - GameTime::GetGameTime()) * IN_MILLISECONDS;
+    auctionItem.Bidder = bidderGuid;
+    auctionItem.BidAmount = bid;
+
+    return auctionItem;
 }
 
 void SearchableAuctionEntry::SetItemNames()
