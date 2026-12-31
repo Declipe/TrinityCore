@@ -32,8 +32,8 @@ class Mod_SpecialCode_AllCreatureScript : public AllCreatureScript
             return;
 
         std::string std_code(code);
-        CharacterDatabase.EscapeString(std_code);
-        QueryResult result = CharacterDatabase.PQuery(SQL_CODE, std_code.c_str());
+        ZynDatabase.EscapeString(std_code);
+        QueryResult result = ZynDatabase.PQuery(SQL_CODE, std_code.c_str());
         if (!result)
         {
             CloseGossipMenuFor(player);
@@ -53,7 +53,7 @@ class Mod_SpecialCode_AllCreatureScript : public AllCreatureScript
 
         if (maxTotal > 0)
         {
-            result = CharacterDatabase.PQuery(SQL_CODE_COUNT, codeId);
+            result = ZynDatabase.PQuery(SQL_CODE_COUNT, codeId);
             if (result)
                 currentTotal = (*result)[0].GetUInt16();
 
@@ -68,7 +68,7 @@ class Mod_SpecialCode_AllCreatureScript : public AllCreatureScript
 
         if (maxAccount > 0)
         {
-            result = CharacterDatabase.PQuery(SQL_CODE_COUNT_ACCOUNT, codeId, accountId);
+            result = ZynDatabase.PQuery(SQL_CODE_COUNT_ACCOUNT, codeId, accountId);
             if (result)
                 currentAccount = (*result)[0].GetUInt16();
 
@@ -83,7 +83,7 @@ class Mod_SpecialCode_AllCreatureScript : public AllCreatureScript
 
         if (maxCharacters > 0)
         {
-            result = CharacterDatabase.PQuery(SQL_CODE_COUNT_CHARACTER, codeId, guid);
+            result = ZynDatabase.PQuery(SQL_CODE_COUNT_CHARACTER, codeId, guid);
             if (result)
                 currentCharacter = (*result)[0].GetUInt16();
 
@@ -94,13 +94,13 @@ class Mod_SpecialCode_AllCreatureScript : public AllCreatureScript
             }
         }
 
-        CharacterDatabase.PExecute(SQL_CODE_HISTORY, codeId, guid, accountId, player->GetSession()->GetRemoteAddress().c_str());
+        ZynDatabase.PExecute(SQL_CODE_HISTORY, codeId, guid, accountId, player->GetSession()->GetRemoteAddress().c_str());
 
         MailDraft draft(subject, text);
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         //SQLTransaction trans = CharacterDatabase.BeginTransaction();
 
-        result = CharacterDatabase.PQuery(SQL_CODE_ITEMS, codeId, player->GetClassMask(), player->GetRaceMask());
+        result = ZynDatabase.PQuery(SQL_CODE_ITEMS, codeId, player->GetClassMask(), player->GetRaceMask());
 
         if (result)
         {
